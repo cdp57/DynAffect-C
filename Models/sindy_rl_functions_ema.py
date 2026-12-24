@@ -76,7 +76,7 @@ def SINDYlibrary(myvar, controlvars):
 
     return generalized_library, feat_names 
 
-def testSINDy(qvalslist, control_inputs_training, generalized_library, feat_names, leaveout=None, testing=None, r2min=None, terms=None, half=[], runs=1, errperc = 0.05, collect=[]):
+def testSINDy(qvalslist, control_inputs_training, generalized_library, feat_names, leaveout=None, testing=None, r2min=None, terms=None, half=[], runs=1, errperc = 0.05, collect=[], alpha=0.2):
     for loop in range(runs): # run tests for x number of times, according to the runs keyword
         test = [i for i, x in enumerate(qvalslist)]
         # First we have to remove any missing data from our qvals and control variables. This includes qvals recorded during
@@ -115,20 +115,19 @@ def testSINDy(qvalslist, control_inputs_training, generalized_library, feat_name
         # Fourth, we specify the optimizer that we want to use. We could alternatively use STLSQ and specify thresholds for
         # the L2 regularized coefficients, but I've found that SSR tends to give better fitting models
         optimizer = ps.SSR(max_iter=1000, criteria="model_residual", normalize_columns=True, 
-                           fit_intercept=False, verbose=False, alpha=0.2) # using a greedy algorithm here to hopefully find the most parsimonious model
+                           verbose=False, alpha=alpha) # using a greedy algorithm here to hopefully find the most parsimonious model
 
         # Sixth, we bring together the generalized library, our optimizer, a differentiation method and the names of the
         # features in our library to form the SINDy model
         model = ps.SINDy(feature_library = generalized_library,
                          optimizer=optimizer,
-                         differentiation_method = FiniteDifference(order=1),
-                         feature_names=feat_names, discrete_time=False)
+                         differentiation_method = FiniteDifference(order=1))
 
         # Seventh, we fit the model to our training qvals and control variables
         model.fit(X_train,
                   u=U_train,
                   t=1,
-                  multiple_trajectories=True,
+                  feature_names=feat_names
                  )
         
         r2=0; idx=0; r2cap=r2min
@@ -145,14 +144,14 @@ def testSINDy(qvalslist, control_inputs_training, generalized_library, feat_name
             optimizer.coef_ = np.asarray(optimizer.history_)[len(optimizer.history_)-terms, :, :]
             # print('MSE of model coefficients: %.4f' % np.asarray(optimizer.err_history_)[len(optimizer.err_history_)-terms])
             if testing == True:
-                r2 = model.score(X_train, u=U_train, t=t[1]-t[0], multiple_trajectories=True)
+                r2 = model.score(X_train, u=U_train, t=t[1]-t[0])
         elif r2min != None and testing == True:
             while r2 < r2cap:
                 try:
                     idx+=1
                     optimizer.coef_ = np.asarray(optimizer.history_)[len(optimizer.history_)-idx, :, :]
                     # print('MSE of model coefficients: %.4f' % np.asarray(optimizer.err_history_)[len(optimizer.err_history_)-idx])
-                    r2 = model.score(X_train, u=U_train, t=t[1]-t[0], metric=metrics.r2_score, multiple_trajectories=True)
+                    r2 = model.score(X_train, u=U_train, t=t[1]-t[0], metric=metrics.r2_score)
                 except:
                     r2cap-=0.01
                     idx=0
@@ -167,15 +166,15 @@ def testSINDy(qvalslist, control_inputs_training, generalized_library, feat_name
             optimizer.coef_ = np.asarray(optimizer.history_)[len(optimizer.history_)-idx, :, :]
             # print('MSE of model coefficients: %.4f' % np.asarray(optimizer.err_history_)[len(optimizer.err_history_)-idx])
             if testing == True:
-                r2 = model.score(X_train, u=U_train, t=t[1]-t[0], multiple_trajectories=True)
+                r2 = model.score(X_train, u=U_train, t=t[1]-t[0])
                 ## r2 = model.score(X_test, u=U_test, t=t[1]-t[0], multiple_trajectories=True)
                     
         # Ninth, we print out some information about each test run
-        if testing == True:
-            print("R^2 = " + str(r2))
-        else:
-            print("\nAll subjects, N=%s" % (len(test)))
-        model.print()
+        # if testing == True:
+        #     print("R^2 = " + str(r2))
+        # else:
+        #     print("\nAll subjects, N=%s" % (len(test)))
+        # model.print()
 
         # CRc = False
         # EVc = False
