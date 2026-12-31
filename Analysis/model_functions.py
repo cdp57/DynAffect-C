@@ -17,8 +17,11 @@ from scipy import stats as stat
 from matplotlib.pylab import LinAlgError
 # print(np.__version__)
 
-# model fitting function
-def happiness_dc(CR_coefficient, EV_coefficient, PE_coefficient, F_factor, Mu, Beta, Alpha, CR, EV, PE, Valid, H_cleaned, num_points=11, return_H=False):
+# when return_H is True, the function is treated as a generative model
+def happiness_dc(CR_coefficient, EV_coefficient, PE_coefficient, F_factor, Mu, Beta, Alpha, CR, EV, PE, Valid, H_cleaned, num_points=11, return_H=False, noise=0.0, rng=None):
+    if rng is None:
+        rng = np.random.default_rng()
+
     num_points = int(num_points)
     predictions = np.zeros(num_points)
     lastCR = CR[0]
@@ -39,16 +42,56 @@ def happiness_dc(CR_coefficient, EV_coefficient, PE_coefficient, F_factor, Mu, B
             PE_sum += pow(F_factor,(k-j)) * PE[j]
 
         # fitting function
-        predictions[i] = (Mu - H_cleaned[i]) * Beta + pow((Mu - H_cleaned[i]), 3) * Alpha + ((CR_sum-lastCR) * CR_coefficient + (EV_sum-lastEV) * EV_coefficient + (PE_sum-lastPE) * PE_coefficient)
+        if noise > 1e-6:
+            predictions[i] = (Mu - H_cleaned[i]) * Beta + pow((Mu - H_cleaned[i]), 3) * Alpha + ((CR_sum-lastCR) * CR_coefficient + (EV_sum-lastEV) * EV_coefficient + (PE_sum-lastPE) * PE_coefficient) + rng.normal(0, noise)
+        else:
+            predictions[i] = (Mu - H_cleaned[i]) * Beta + pow((Mu - H_cleaned[i]), 3) * Alpha + ((CR_sum-lastCR) * CR_coefficient + (EV_sum-lastEV) * EV_coefficient + (PE_sum-lastPE) * PE_coefficient)
         lastCR = CR_sum
         lastEV = EV_sum
         lastPE = PE_sum
-        H_cleaned[i+1] = min(max(H_cleaned[i] + predictions[i], 0), 100)
+        if return_H:
+            # update Happiness if using a generative model
+            H_cleaned[i+1] = min(max(H_cleaned[i] + predictions[i], 0), 100)
+            # predictions[i] = H_cleaned[i+1] - H_cleaned[i]
     if return_H:
         return predictions, H_cleaned
     else:
         return predictions
 
+# when return_H is True, the function is treated as a generative model
+def happiness_dc_nd(CR_coefficient, EV_coefficient, PE_coefficient, F_factor, Mu, Beta, Alpha, CR, EV, PE, Valid, H_cleaned, num_points=11, return_H=False, noise=0.0, rng=None):
+    if rng is None:
+        rng = np.random.default_rng()
+        
+    num_points = int(num_points)
+    predictions = np.zeros(num_points)
+
+    # fit each time point
+    for i in range(0,num_points):
+        k = Valid[i+1]
+        CR_sum = 0
+        EV_sum = 0
+        PE_sum = 0
+
+        # calculate value signaling time series
+        for j in range(0,int(k)+1):
+            CR_sum += pow(F_factor,(k-j)) * CR[j]
+            EV_sum += pow(F_factor,(k-j)) * EV[j]
+            PE_sum += pow(F_factor,(k-j)) * PE[j]
+
+        # fitting function
+        if noise > 1e-6:
+            predictions[i] = Mu - ((Mu - H_cleaned[i]) * np.exp(-1*Beta))/np.sqrt(1+(Alpha/Beta)*np.power(Mu-H_cleaned[i],2)*(1-np.exp(-2*Beta))) + (CR_sum * CR_coefficient + EV_sum * EV_coefficient + PE_sum * PE_coefficient) + rng.normal(0, noise)
+        else:
+            predictions[i] = Mu - ((Mu - H_cleaned[i]) * np.exp(-1*Beta))/np.sqrt(1+(Alpha/Beta)*np.power(Mu-H_cleaned[i],2)*(1-np.exp(-2*Beta))) + (CR_sum * CR_coefficient + EV_sum * EV_coefficient + PE_sum * PE_coefficient)
+
+        if return_H:
+            # update Happiness if using a generative model
+            H_cleaned[i+1] = min(max(predictions[i], 0), 100)
+    if return_H:
+        return predictions, H_cleaned
+    else:
+        return predictions
 
 def run_SINDY(lambdas, epsilons, extensive_forget=False):
     #load data
